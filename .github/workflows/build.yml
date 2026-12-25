@@ -157,17 +157,18 @@ jobs:
       - name: Verify firmware
         run: |
           set -euo pipefail
-          f=openwrt/bin/targets/qualcommax/ipq50xx/openwrt-qualcommax-ipq50xx-unicom_vs010-squashfs-factory.img
+          cd openwrt/bin/targets/qualcommax/ipq50xx
+          ls -lh *vs010*
+          f=$(ls *vs010*-squashfs-factory.img | head -1)
           test -s "$f"
           sz=$(stat -c %s "$f")
           echo "factory.img size = $sz bytes"
           test "$sz" -gt 5000000
           test "$sz" -le 42205184
-          ls -lh openwrt/bin/targets/qualcommax/ipq50xx/*vs010*
-          u=openwrt/bin/targets/qualcommax/ipq50xx/openwrt-qualcommax-ipq50xx-unicom_vs010-squashfs-nand-factory.ubi
+          u=$(ls *vs010*.ubi | head -1)
           test -s "$u"
           usz=$(stat -c %s "$u")
-          echo "nand-factory.ubi size = $usz bytes"
+          echo "ubi size = $usz bytes ($u)"
           test "$usz" -gt 5000000
           test "$usz" -le 42205184
           od -An -tx1 -N4 "$u"
