@@ -1,4 +1,4 @@
-name: Build VS010 OpenWrt 科学版
+name: Build VS010 OpenWrt (DSA fixed)
 
 on:
   workflow_dispatch:
@@ -43,6 +43,8 @@ jobs:
 
       - name: Apply VS010 patches
         run: |
+          set -euo pipefail
+          test -s ipq5018-vs010.dts
           cp ipq5018-vs010.dts openwrt/target/linux/qualcommax/dts/
           cd openwrt
           cat >> target/linux/qualcommax/image/ipq50xx.mk << 'MKEOF'
@@ -56,7 +58,7 @@ jobs:
           	SOC := ipq5018
           	BLOCKSIZE := 128k
           	PAGESIZE := 2048
-          	IMAGE_SIZE := 59392k
+          	IMAGE_SIZE := 41216k
           	NAND_SIZE := 128m
           	IMAGES += factory.img
           	IMAGE/factory.img := append-ubi | qsdk-ipq-factory-nand
@@ -64,32 +66,24 @@ jobs:
           		luci \
           		luci-i18n-base-zh-cn \
           		luci-i18n-firewall-zh-cn \
-          		luci-i18n-opkg-zh-cn \
-          		luci-i18n-smartdns-zh-cn \
           		dropbear \
           		openssh-sftp-server \
           		dnsmasq-full \
           		smartdns \
           		luci-app-smartdns \
-          		https-dns-proxy \
-          				luci-app-https-dns-proxy \
-          					luci-app-adblock \
-          					luci-app-sqm \
-          					adblock \
-          					sqm-scripts \
-          					wireguard-tools \
-          		luci-proto-wireguard \
-          		kmod-wireguard \
+          		adblock \
+          		luci-app-adblock \
+          		sqm-scripts \
+          		luci-app-sqm \
           		curl \
           		wget-ssl \
           		iperf3 \
-          		htop \
           		nano
           endef
           TARGET_DEVICES += unicom_vs010
           MKEOF
 
-          # ── uci-defaults: 首次启动配置 ──
+          # ── uci-defaults: first boot ──
           mkdir -p files/etc/uci-defaults
 
           cat > files/etc/uci-defaults/99-vs010-ssh << 'UCIEOF'
@@ -111,40 +105,17 @@ jobs:
 
           cat > files/etc/uci-defaults/99-vs010-smartdns << 'UCIEOF'
           #!/bin/sh
-          # SmartDNS 预配置：国内组走 119.29.29.29/223.5.5.5，国外组走 8.8.8.8/1.1.1.1
           uci set smartdns.@smartdns[0].enabled='1'
           uci set smartdns.@smartdns[0].port='6053'
           uci set smartdns.@smartdns[0].cache_size='4096'
           uci set smartdns.@smartdns[0].rr_ttl_min='300'
           uci set smartdns.@smartdns[0].serve_expired='1'
-          uci set smartdns.@smartdns[0].dualstack_ip_selection='1'
-          uci add smartdns server
-          uci set smartdns.@server[-1].name='domestic-119'
-          uci set smartdns.@server[-1].ip='119.29.29.29'
-          uci set smartdns.@server[-1].type='udp'
-          uci set smartdns.@server[-1].group='domestic'
-          uci add smartdns server
-          uci set smartdns.@server[-1].name='domestic-223'
-          uci set smartdns.@server[-1].ip='223.5.5.5'
-          uci set smartdns.@server[-1].type='udp'
-          uci set smartdns.@server[-1].group='domestic'
-          uci add smartdns server
-          uci set smartdns.@server[-1].name='foreign-google'
-          uci set smartdns.@server[-1].ip='8.8.8.8'
-          uci set smartdns.@server[-1].type='udp'
-          uci set smartdns.@server[-1].group='foreign'
-          uci add smartdns server
-          uci set smartdns.@server[-1].name='foreign-cloudflare'
-          uci set smartdns.@server[-1].ip='1.1.1.1'
-          uci set smartdns.@server[-1].type='udp'
-          uci set smartdns.@server[-1].group='foreign'
           uci commit smartdns
           /etc/init.d/smartdns enable
           UCIEOF
 
           cat > files/etc/uci-defaults/99-vs010-dnsmasq << 'UCIEOF'
           #!/bin/sh
-          # dnsmasq 上游指向 SmartDNS
           uci add_list dhcp.@dnsmasq[0].server='127.0.0.1#6053'
           uci set dhcp.@dnsmasq[0].noresolv='1'
           uci commit dhcp
@@ -154,10 +125,19 @@ jobs:
           chmod +x files/etc/uci-defaults/99-vs010-*
           # ── end uci-defaults ──
 
-          sed -i '/^[[:space:]]*cmcc,mr3000d-ci/i\\tunicom,vs010|\\' target/linux/qualcommax/ipq50xx/base-files/etc/board.d/02_network
+          # VS010 shares PZ-L8 DSA topology (lan1/lan2/lan3 + wan with conduit)
+          python3 - << 'PYEOF'
+          p = 'target/linux/qualcommax/ipq50xx/base-files/etc/board.d/02_network'
+          s = open(p).read()
+          needle = '\tcmcc,pz-l8|\\\n'
+          assert needle in s, '02_network anchor not found'
+          s = s.replace(needle, '\tunicom,vs010|\\\n' + needle, 1)
+          open(p, 'w').write(s)
+          PYEOF
 
       - name: Configure build
         run: |
+          set -euo pipefail
           cd openwrt
           cat > .config << 'EOF'
           CONFIG_TARGET_qualcommax=y
@@ -170,8 +150,21 @@ jobs:
 
       - name: Build OpenWrt
         run: |
+          set -o pipefail
           cd openwrt
           make -j$(nproc) V=s 2>&1 | tee build.log
+
+      - name: Verify firmware
+        run: |
+          set -euo pipefail
+          f=openwrt/bin/targets/qualcommax/ipq50xx/openwrt-qualcommax-ipq50xx-unicom_vs010-squashfs-factory.img
+          test -s "$f"
+          sz=$(stat -c %s "$f")
+          echo "factory.img size = $sz bytes"
+          # VS010 rootfs 分区 = 0x2840000 = 42,205,184 字节；镜像必须装得下
+          test "$sz" -gt 20000000
+          test "$sz" -le 42205184
+          ls -lh openwrt/bin/targets/qualcommax/ipq50xx/*vs010*
 
       - name: Upload firmware
         uses: actions/upload-artifact@v4
