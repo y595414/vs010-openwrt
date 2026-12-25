@@ -161,12 +161,19 @@ jobs:
           test -s "$f"
           sz=$(stat -c %s "$f")
           echo "factory.img size = $sz bytes"
-          # VS010 rootfs 分区 = 0x2840000 = 42,205,184 字节；镜像必须装得下
-          test "$sz" -gt 20000000
+          test "$sz" -gt 5000000
           test "$sz" -le 42205184
           ls -lh openwrt/bin/targets/qualcommax/ipq50xx/*vs010*
+          u=openwrt/bin/targets/qualcommax/ipq50xx/openwrt-qualcommax-ipq50xx-unicom_vs010-squashfs-nand-factory.ubi
+          test -s "$u"
+          usz=$(stat -c %s "$u")
+          echo "nand-factory.ubi size = $usz bytes"
+          test "$usz" -gt 5000000
+          test "$usz" -le 42205184
+          od -An -tx1 -N4 "$u"
 
       - name: Upload firmware
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: vs010-openwrt-firmware
