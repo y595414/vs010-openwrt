@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later OR MIT
 /*
  * VS010 (Unicom) Device Tree Source
- * Based on cmcc_pz-l8 DTS (same IPQ5018+QCN6102+QCA8337)
+ * Fixed for OpenWrt mainline (DSA: gmac0/gmac1 + uniphy0 + ethernet-ports)
+ * Based on mainline target/linux/qualcommax/dts/ipq5018-pz-l8.dts
+ * (same IPQ5018 + QCN6102 + QCA8337 hardware)
  */
 
 /dts-v1/;
@@ -24,7 +26,7 @@
 		led-failsafe = &led_status;
 		led-running = &led_status;
 		led-upgrade = &led_status;
-		label-mac-device = <&dp1>;
+		label-mac-device = <&gmac0>;
 	};
 
 	chosen {
@@ -74,14 +76,6 @@
 	pinctrl-names = "default";
 };
 
-&crypto {
-	status = "okay";
-};
-
-&cryptobam {
-	status = "okay";
-};
-
 &prng {
 	status = "okay";
 };
@@ -117,9 +111,7 @@
 					#address-cells = <1>;
 					#size-cells = <1>;
 
-					// VS010 MAC layout: raw bytes at ART+0
-					// eth0: D8:3D:CC:72:D5:43 @ offset 0x00
-					// eth1: D8:3D:CC:72:D5:42 @ offset 0x06
+					/* VS010 ART: two independent 6-byte MACs */
 					macaddr_eth0: macaddr@0 {
 						reg = <0x0 0x6>;
 					};
@@ -133,31 +125,15 @@
 	};
 };
 
-&switch {
+&uniphy0 {
 	status = "okay";
 
-	switch_mac_mode = <MAC_MODE_SGMII_CHANNEL0>;
-
-	qcom,port_phyinfo {
-		// MAC0 -> GE Phy --- MDI --- QCA8337 Phy4(Port5)
-		port@1 {
-			port_id = <1>;
-			mdiobus = <&mdio0>;
-			phy_address = <7>;
-		};
-
-		// MAC1 -> Uniphy --- SGMII --- QCA8337 SerDes(Port6)
-		port@2 {
-			port_id = <2>;
-			mdiobus = <&mdio1>;
-			forced-speed = <1000>;
-			forced-duplex = <1>;
-		};
-	};
+	assigned-clocks = <&uniphy0 UNIPHY_CLK_REF>;
+	assigned-clock-rates = <UNIPHY_REFCLK_25MHZ>;
 };
 
 // MAC0 -> GE Phy
-&dp1 {
+&gmac0 {
 	status = "okay";
 
 	nvmem-cells = <&macaddr_eth0>;
@@ -165,8 +141,10 @@
 };
 
 // MAC1 -> SGMII
-&dp2 {
+&gmac1 {
 	status = "okay";
+
+	phy-mode = "sgmii";
 
 	nvmem-cells = <&macaddr_eth1>;
 	nvmem-cell-names = "mac-address";
@@ -225,14 +203,14 @@
 		#address-cells = <1>;
 		#size-cells = <0>;
 
-		ports {
+		ethernet-ports {
 			#address-cells = <1>;
 			#size-cells = <0>;
 
-			port@0 {
+			ethernet-port@0 {
 				reg = <0>;
 				phy-mode = "sgmii";
-				ethernet = <&dp2>;
+				ethernet = <&gmac1>;
 				qca,sgmii-enable-pll;
 
 				fixed-link {
@@ -241,35 +219,35 @@
 				};
 			};
 
-			port@1 {
+			ethernet-port@1 {
 				reg = <1>;
 				label = "lan3";
 				phy-handle = <&qca8337_0>;
 			};
 
-			port@2 {
+			ethernet-port@2 {
 				reg = <2>;
 				label = "lan2";
 				phy-handle = <&qca8337_1>;
 			};
 
-			port@3 {
+			ethernet-port@3 {
 				reg = <3>;
 				label = "lan1";
 				phy-handle = <&qca8337_2>;
 			};
 
-			port@4 {
+			ethernet-port@4 {
 				reg = <4>;
 				label = "wan";
 				phy-handle = <&qca8337_3>;
 			};
 
-			port@5 {
+			ethernet-port@5 {
 				reg = <5>;
 				phy-handle = <&qca8337_4>;
 				phy-mode = "gmii";
-				ethernet = <&dp1>;
+				ethernet = <&gmac0>;
 			};
 		};
 	};
@@ -352,8 +330,10 @@
 
 &wifi {
 	// IPQ5018 2.4G
+	// Use mainline BDF variant shared with identical PZ-L8 RF hardware;
+	// per-device calibration is still loaded from VS010 ART partition.
 	qcom,rproc = <&q6_wcss_pd1>;
-	qcom,ath11k-calibration-variant = "Unicom-VS010";
+	qcom,calibration-variant = "CMCC-PZ-L8";
 	qcom,ath11k-fw-memory-mode = <1>;
 	qcom,bdf-addr = <0x4c400000>;
 
@@ -366,7 +346,7 @@
 	// QCN6102 5G
 	qcom,rproc = <&q6_wcss_pd2>;
 	qcom,userpd-subsys-name = "q6v5_wcss_userpd2";
-	qcom,ath11k-calibration-variant = "Unicom-VS010";
+	qcom,calibration-variant = "CMCC-PZ-L8";
 	qcom,ath11k-fw-memory-mode = <1>;
 	qcom,bdf-addr = <0x4d100000>;
 	qcom,m3-dump-addr = <0x4df00000>;
